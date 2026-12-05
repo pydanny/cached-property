@@ -191,3 +191,82 @@ class TestThreadedCachedPropertyWithTTL(
         # Things are not reverted when we are back to the present
         self.assert_cached(check, 2)
         self.assert_cached(check, 2)
+
+class TestCachedGeneratorProperty(unittest.TestCase):
+
+    def test_repeated_iteration(self):
+        class Example:
+            calls = 0
+
+            @cached_property.cached_generator_property
+            def values(self):
+                self.calls += 1
+                yield from range(3)
+
+        example = Example()
+
+        self.assertEqual(list(example.values), [0, 1, 2])
+        self.assertEqual(list(example.values), [0, 1, 2])
+        self.assertEqual(example.calls, 1)
+
+    def test_lazy_evaluation(self):
+        class Example:
+            def __init__(self):
+                self.calls = []
+
+            @cached_property.cached_generator_property
+            def values(self):
+                for value in range(3):
+                    self.calls.append(value)
+                    yield value
+
+        example = Example()
+        iterator = example.values
+
+        self.assertEqual(example.calls, [])
+        self.assertEqual(next(iterator), 0)
+        self.assertEqual(example.calls, [0])
+
+    def test_infinite_generator(self):
+        class Example:
+            @cached_property.cached_generator_property
+            def values(self):
+                number = 0
+                while True:
+                    yield number
+                    number += 1
+
+        example = Example()
+
+        first = example.values
+        second = example.values
+
+        self.assertEqual([next(first) for _ in range(3)], [0, 1, 2])
+        self.assertEqual([next(second) for _ in range(3)], [0, 1, 2])
+
+    def test_separate_instances(self):
+        class Example:
+            @cached_property.cached_generator_property
+            def values(self):
+                yield id(self)
+
+        first = Example()
+        second = Example()
+
+        self.assertEqual(list(first.values), [id(first)])
+        self.assertEqual(list(second.values), [id(second)])
+
+    def test_delete_resets_cache(self):
+        class Example:
+            calls = 0
+
+            @cached_property.cached_generator_property
+            def values(self):
+                self.calls += 1
+                yield self.calls
+
+        example = Example()
+
+        self.assertEqual(list(example.values), [1])
+        del example.values
+        self.assertEqual(list(example.values), [2])

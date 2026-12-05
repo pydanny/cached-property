@@ -3,10 +3,11 @@ __email__ = "daniel@feldroy.com"
 __version__ = "2.0.1"
 __license__ = "BSD"
 
-from functools import wraps
-from time import time
-import threading
 import asyncio
+import threading
+from functools import wraps
+from itertools import tee
+from time import time
 
 
 class cached_property:
@@ -144,3 +145,33 @@ class threaded_cached_property_with_ttl(cached_property_with_ttl):
 # Alias to make threaded_cached_property_with_ttl easier to use
 threaded_cached_property_ttl = threaded_cached_property_with_ttl
 timed_threaded_cached_property = threaded_cached_property_with_ttl
+
+class cached_generator_property:
+    """
+    A property that caches generator results and returns a fresh
+    iterator on every access.
+    """
+
+    def __init__(self, func):
+        self.__doc__ = func.__doc__
+        self.func = func
+        self.cache_name = f"_cached_generator_{func.__name__}_{id(self)}"
+
+    def __get__(self, obj, cls):
+        if obj is None:
+            return self
+
+        obj_dict = obj.__dict__
+
+        try:
+            generator = obj_dict[self.cache_name]
+        except KeyError:
+            generator = self.func(obj)
+
+        generator, result = tee(generator)
+        obj_dict[self.cache_name] = generator
+
+        return result
+
+    def __delete__(self, obj):
+        obj.__dict__.pop(self.cache_name, None)
